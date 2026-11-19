@@ -27,7 +27,7 @@
     <div class="center sm">{{ $empresa['direccion'] }}</div>
     <div class="center sm">Tel: {{ $empresa['telefono'] }}@if($empresa['correo']) · {{ $empresa['correo'] }}@endif</div>
 
-    <div class="center" style="margin:4px 0;"><span class="badge">ORIGINAL — CLIENTE</span></div>
+    <div class="center" style="margin:4px 0;"><span class="badge">ORIGINAL — CLIENTE<br>COPIA — OBLIGADO TRIBUTARIO EMISOR</span></div>
 
     <div class="hr2"></div>
     <div class="center bold">FACTURA</div>
