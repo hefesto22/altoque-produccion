@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Ventas;
 use App\Domain\Exceptions\RestauranteException;
 use App\Filament\Pages\PuntoDeVenta;
 use App\Filament\Resources\Ventas\Pages\ListVentas;
+use App\Models\Factura;
 use App\Models\Venta;
 use App\Services\Facturacion\FacturacionSarService;
 use App\Services\Impresion\ColaImpresionService;
@@ -14,6 +15,7 @@ use App\Services\Pos\VentaService;
 use App\Support\Acceso;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -63,7 +65,7 @@ class VentaResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->select(['id', 'tipo', 'forma_pago', 'banco', 'numero_recibo', 'rtn_cliente', 'gravado', 'exento', 'isv', 'total', 'cajero_id', 'corte_caja_id', 'pagada', 'vendida_at'])
+            ->select(['id', 'tipo', 'forma_pago', 'banco', 'numero_recibo', 'rtn_cliente', 'nombre_cliente', 'gravado', 'exento', 'isv', 'total', 'cajero_id', 'corte_caja_id', 'pagada', 'vendida_at'])
             // comanda va sin restricción de columnas: es latestOfMany() y su
             // JOIN interno hace ambiguo un "venta_id" sin prefijo de tabla.
             ->with(['cajero:id,name', 'factura', 'comanda', 'corte:id,estado']);
@@ -82,6 +84,29 @@ class VentaResource extends Resource
                     ->color(fn (string $state): string => $state === 'factura' ? 'success' : 'gray'),
                 TextColumn::make('numero_recibo')->label('Recibo')->placeholder('—')->searchable(),
                 TextColumn::make('factura.numero')->label('Factura')->placeholder('—')->searchable(),
+                // Cliente: nombre arriba, RTN abajo. El buscador encuentra por
+                // cualquiera de los dos (pedido del restaurante: juntar las
+                // facturas de un cliente fijo para reimprimirlas de un saque).
+                TextColumn::make('nombre_cliente')
+                    ->label('Cliente')
+                    ->placeholder('—')
+                    ->description(fn (Venta $record): ?string => $record->rtn_cliente)
+                    ->wrap()
+                    ->searchable(query: function (Builder $query, string $search): void {
+                        // Filament ya envuelve esto en su propio grupo OR con
+                        // las demás columnas buscables.
+                        $query->where('ventas.nombre_cliente', 'ilike', '%'.$search.'%');
+
+                        // El RTN se guarda sin guiones y la gente lo dicta
+                        // con guiones o espacios: se compara solo por dígitos.
+                        // Con menos de 4 dígitos coincidiría con casi todo.
+                        $digitos = (string) preg_replace('/\D+/', '', $search);
+
+                        if (strlen($digitos) >= 4) {
+                            $query->orWhere('ventas.rtn_cliente', 'like', '%'.$digitos.'%');
+                        }
+                    })
+                    ->toggleable(),
                 TextColumn::make('forma_pago')->label('Pago')->badge()
                     ->formatStateUsing(fn (?string $state): string => ucfirst((string) $state))
                     ->description(fn (Venta $record): ?string => $record->banco)
@@ -338,6 +363,69 @@ class VentaResource extends Resource
                         app(FacturacionSarService::class)->anular($record->factura, $data['motivo'], (int) Auth::id());
 
                         Notification::make()->title('Factura anulada')->success()->send();
+                    }),
+            ])
+            // Mismo tope que una tanda de la caja: pasado eso, la casilla de
+            // seleccionar se apaga sola en la tabla.
+            ->maxSelectableRecords(ColaImpresionService::MAX_TANDA)
+            ->toolbarActions([
+                BulkAction::make('imprimir_facturas')
+                    ->label('Imprimir facturas')
+                    ->icon('heroicon-o-printer')
+                    // Solo se necesitan los ids: sin traer modelos ni sus
+                    // relaciones (factura, comanda, corte) por cada fila.
+                    ->fetchSelectedRecords(false)
+                    ->deselectRecordsAfterCompletion()
+                    ->action(function (Builder $selectedRecordsQuery, $livewire): void {
+                        $ventaIds = $selectedRecordsQuery->pluck('ventas.id');
+
+                        $facturaIds = Factura::query()
+                            ->whereIn('venta_id', $ventaIds)
+                            ->pluck('id')
+                            ->map(static fn (mixed $id): int => (int) $id)
+                            ->values()
+                            ->all();
+
+                        $sinFactura = $ventaIds->count() - count($facturaIds);
+
+                        if ($facturaIds === []) {
+                            Notification::make()
+                                ->title('Nada que imprimir')
+                                ->body('Ninguna de las ventas seleccionadas tiene factura.')
+                                ->warning()->seconds(4)->send();
+
+                            return;
+                        }
+
+                        // Un solo documento con todas, en orden de emisión.
+                        $envio = app(ColaImpresionService::class)->enviarFacturas($facturaIds);
+
+                        if ($envio['cantidad'] === 0) {
+                            Notification::make()
+                                ->title('No se pudo preparar la impresión')
+                                ->body('Intentá de nuevo en un momento.')
+                                ->danger()->seconds(4)->send();
+
+                            return;
+                        }
+
+                        $omitidas = $sinFactura > 0 ? " Se omitieron {$sinFactura} sin factura." : '';
+
+                        if ($envio['url'] !== null) {
+                            $livewire->dispatch('imprimir-factura', url: $envio['url']);
+
+                            Notification::make()
+                                ->title("Imprimiendo {$envio['cantidad']} factura(s)")
+                                ->body(trim('Salen en un solo documento, de la más vieja a la más nueva.'.$omitidas))
+                                ->success()->seconds(4)->send();
+
+                            return;
+                        }
+
+                        Notification::make()
+                            ->title("{$envio['cantidad']} factura(s) mandadas a la cola de la caja")
+                            ->body(trim('Se imprimen desde el Punto de Venta de la computadora.'.$omitidas))
+                            ->success()->seconds(4)->send();
                     }),
             ]);
     }

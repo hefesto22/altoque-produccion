@@ -11,6 +11,7 @@ use App\Models\Venta;
 use App\Support\Acceso;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Throwable;
 
@@ -141,6 +142,83 @@ final class ColaImpresionService
     public function urlTanda(array $ids): string
     {
         return URL::signedRoute('impresiones.tanda', ['ids' => implode(',', $ids)]);
+    }
+
+    /**
+     * Reimpresión de varias facturas de un saque, en UNA tanda.
+     *
+     * Pedido del restaurante (2026-11-19): un cliente fijo —una cooperativa,
+     * una empresa— pide copia de todas sus facturas, y reimprimirlas de a una
+     * desde Ventas son N diálogos de impresión. Acá se encolan todas y salen
+     * en el mismo documento de la tanda de la caja: un diálogo, corte entre
+     * factura y factura.
+     *
+     * Salen en orden de emisión, la más vieja primero, que es como las revisa
+     * el cliente. Quien no imprime en el acto (`ImprimirDirecto`) las deja
+     * pendientes y la caja las saca con su botón de facturas, igual que la
+     * reimpresión de una sola.
+     *
+     * Todo o nada: se encolan en una transacción para que un error a la mitad
+     * no deje media tanda esperando en la caja. Es reimpresión de lo ya
+     * emitido; nunca corre dentro de la transacción de una venta.
+     *
+     * @param array<int, int> $facturaIds
+     *
+     * @return array{url: string|null, cantidad: int}
+     */
+    public function enviarFacturas(array $facturaIds): array
+    {
+        $facturas = Factura::query()
+            ->whereIn('id', $facturaIds)
+            ->orderBy('emitida_at')
+            ->orderBy('id')
+            ->limit(self::MAX_TANDA)
+            ->get(['id', 'numero', 'nombre_cliente', 'total']);
+
+        if ($facturas->isEmpty()) {
+            return ['url' => null, 'cantidad' => 0];
+        }
+
+        $imprimeAca = Acceso::puede('ImprimirDirecto');
+        $usuarioId = $this->usuarioId();
+
+        try {
+            $ids = DB::transaction(function () use ($facturas, $imprimeAca, $usuarioId): array {
+                $ids = [];
+
+                foreach ($facturas as $factura) {
+                    // detalle es varchar(255): un nombre de cliente largo no
+                    // puede tumbar la tanda entera.
+                    $detalle = mb_substr(
+                        mb_strtoupper(trim((string) $factura->nombre_cliente)).' · L. '.number_format((float) $factura->total, 2),
+                        0,
+                        255,
+                    );
+
+                    $ids[] = (int) Impresion::create([
+                        'tipo'           => 'factura',
+                        'referencia_id'  => $factura->id,
+                        'etiqueta'       => mb_strtoupper('Reimpresión · Factura '.$factura->numero),
+                        'detalle'        => $detalle,
+                        'estado'         => $imprimeAca ? 'impreso' : 'pendiente',
+                        'solicitado_por' => $usuarioId,
+                        'impreso_por'    => $imprimeAca ? $usuarioId : null,
+                        'impreso_at'     => $imprimeAca ? now() : null,
+                    ])->id;
+                }
+
+                return $ids;
+            });
+        } catch (Throwable $e) {
+            report($e);
+
+            return ['url' => null, 'cantidad' => 0];
+        }
+
+        return [
+            'url'      => $imprimeAca ? $this->urlTanda($ids) : null,
+            'cantidad' => count($ids),
+        ];
     }
 
     /** Descarta un pendiente sin imprimirlo (pedido anulado, prueba, duplicado). */

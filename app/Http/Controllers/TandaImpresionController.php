@@ -32,9 +32,13 @@ class TandaImpresionController extends Controller
             ->take(ColaImpresionService::MAX_TANDA)
             ->all();
 
+        // El id desempata: una reimpresión de varias facturas encola todas en
+        // el mismo segundo, y sin desempate Postgres las devuelve en cualquier
+        // orden. Los ids nacen en el orden en que se encolaron.
         $impresiones = Impresion::query()
             ->whereIn('id', $ids)
             ->orderBy('created_at')
+            ->orderBy('id')
             ->get();
 
         $bloques = [];

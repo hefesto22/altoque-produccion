@@ -54,9 +54,61 @@
             font-size: 14px; padding: 4px; margin-top: 6px;
         }
     </style>
+    <script>
+        /* ─────────────────────────────────────────────────────────────
+           LA HOJA SE AJUSTA AL TICKET MÁS LARGO DE LA TANDA.
+
+           Mismo arreglo que pdf/venta-documentos.blade.php (2026-09-10):
+           con el @page fijo en 250mm cada ticket corto alimentaba papel de
+           más, y una factura detallada larga se partía en dos hojas con las
+           leyendas del SAR solas en la segunda. Pasó a importar más con la
+           reimpresión de varias facturas desde Ventas (2026-11-19), que
+           manda decenas de facturas en una sola tanda.
+
+           Un @page solo admite un tamaño para todo el documento, así que
+           se usa el del ticket MÁS ALTO: ninguno se parte y, en la tanda
+           típica, todos gastan menos que los 250mm de antes.
+
+           Corre en 'load' (con logo y QR cargados, o la medida sale corta)
+           y otra vez en 'beforeprint', porque la caja imprime por iframe y
+           el print lo dispara la página de arriba. Si algo falla queda el
+           @page fijo del CSS: el comportamiento de antes, nunca peor.
+           ───────────────────────────────────────────────────────────── */
+        function ajustarHoja() {
+            try {
+                var PX_POR_MM = 96 / 25.4;
+                var alto = 0;
+
+                document.querySelectorAll('.doc, .comanda').forEach(function (el) {
+                    alto = Math.max(alto, el.getBoundingClientRect().height);
+                });
+
+                if (!alto) { return; }
+
+                /* +8mm = los 6mm de margen (3 arriba + 3 abajo) y 2mm de
+                   holgura, para que un redondeo no empuje la última línea a
+                   otra hoja. */
+                var mm = Math.min(900, Math.max(120, Math.ceil(alto / PX_POR_MM) + 8));
+
+                var st = document.getElementById('hoja-auto');
+
+                if (!st) {
+                    st = document.createElement('style');
+                    st.id = 'hoja-auto';
+                    document.head.appendChild(st);
+                }
+
+                st.textContent = '@page { size: 80mm ' + mm + 'mm; margin: 3mm; }';
+            } catch (e) { /* queda el @page fijo del CSS */ }
+        }
+
+        window.addEventListener('load', ajustarHoja);
+        window.addEventListener('beforeprint', ajustarHoja);
+    </script>
 </head>
-{{-- Auto-print solo si se abre directo (el POS imprime vía iframe). --}}
-<body onload="if (window.self === window.top) window.print()">
+{{-- Auto-print solo si se abre directo (la caja imprime vía iframe).
+     Se ajusta la hoja ANTES de imprimir: el orden importa. --}}
+<body onload="ajustarHoja(); if (window.self === window.top) window.print()">
 @foreach ($bloques as $i => $bloque)
     @if ($i > 0)
         <div class="salto"></div>
