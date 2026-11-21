@@ -15,6 +15,7 @@ use App\Services\Pos\VentaService;
 use App\Support\Acceso;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
@@ -25,6 +26,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\FontFamily;
 use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -32,6 +34,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Number;
 
 class VentaResource extends Resource
 {
@@ -78,20 +81,40 @@ class VentaResource extends Resource
             // aparecen sin recargar la página (pedido del restaurante).
             ->poll('10s')
             ->columns([
-                TextColumn::make('vendida_at')->label('Fecha')->dateTime('d/m/Y H:i')->sortable(),
-                TextColumn::make('tipo')->label('Tipo')->badge()
-                    ->formatStateUsing(fn (string $state): string => ucfirst($state))
-                    ->color(fn (string $state): string => $state === 'factura' ? 'success' : 'gray'),
-                TextColumn::make('numero_recibo')->label('Recibo')->placeholder('—')->searchable(),
-                TextColumn::make('factura.numero')->label('Factura')->placeholder('—')->searchable(),
+                // Diseño compacto (2026-11-19): la tabla tenía 11 columnas y
+                // obligaba a scroll horizontal. Lo secundario va como segunda
+                // línea gris de la columna principal, no como columna aparte.
+                TextColumn::make('vendida_at')
+                    ->label('Fecha')
+                    ->dateTime('d/m/Y')
+                    ->description(fn (Venta $record): string => $record->vendida_at->format('H:i').' · '.($record->cajero->name ?? '—'))
+                    ->sortable(),
+                // Documento: el número y, debajo, qué es. Junta las columnas
+                // Tipo, Recibo y Factura — en cada venta solo una de las dos
+                // numeraciones tiene valor.
+                TextColumn::make('documento')
+                    ->label('Documento')
+                    ->state(fn (Venta $record): ?string => $record->factura->numero ?? $record->numero_recibo)
+                    ->description(fn (Venta $record): string => ucfirst($record->tipo)
+                        .($record->factura?->anulada ? ' · anulada' : '')
+                        .($record->pagada ? '' : ' · por cobrar'))
+                    ->fontFamily(FontFamily::Mono)
+                    ->placeholder('Sin documento')
+                    ->searchable(query: function (Builder $query, string $search): void {
+                        $query->where('ventas.numero_recibo', 'ilike', '%'.$search.'%')
+                            ->orWhereHas('factura', fn (Builder $factura): Builder => $factura->where('numero', 'ilike', '%'.$search.'%'));
+                    }),
                 // Cliente: nombre arriba, RTN abajo. El buscador encuentra por
                 // cualquiera de los dos (pedido del restaurante: juntar las
                 // facturas de un cliente fijo para reimprimirlas de un saque).
                 TextColumn::make('nombre_cliente')
                     ->label('Cliente')
                     ->placeholder('—')
+                    // Una línea: un nombre largo se corta y se lee entero al
+                    // pasar el mouse, en vez de estirar la fila a tres renglones.
+                    ->limit(28)
+                    ->tooltip(fn (Venta $record): ?string => mb_strlen((string) $record->nombre_cliente) > 28 ? $record->nombre_cliente : null)
                     ->description(fn (Venta $record): ?string => $record->rtn_cliente)
-                    ->wrap()
                     ->searchable(query: function (Builder $query, string $search): void {
                         // Filament ya envuelve esto en su propio grupo OR con
                         // las demás columnas buscables.
@@ -109,7 +132,20 @@ class VentaResource extends Resource
                     ->toggleable(),
                 TextColumn::make('forma_pago')->label('Pago')->badge()
                     ->formatStateUsing(fn (?string $state): string => ucfirst((string) $state))
-                    ->description(fn (Venta $record): ?string => $record->banco)
+                    // Debajo: el banco y, si el pago se corrigió, con qué se
+                    // EMITIÓ la factura (snapshot). Antes era la columna
+                    // "Pago original", vacía en casi todas las filas.
+                    ->description(function (Venta $record): ?string {
+                        $emitida = $record->factura?->forma_pago;
+                        $corregida = $emitida !== null && $emitida !== $record->forma_pago;
+
+                        $partes = array_filter([
+                            $record->banco,
+                            $corregida ? 'Emitida: '.ucfirst((string) $emitida) : null,
+                        ]);
+
+                        return $partes === [] ? null : implode(' · ', $partes);
+                    })
                     ->tooltip(fn (): ?string => Acceso::puede('CorregirPago') ? 'Clic para corregir (control interno)' : null)
                     // Clic en el badge = corregir el método (control interno, auditado).
                     // No altera la factura ni el desglose fiscal. Un solo método
@@ -217,24 +253,17 @@ class VentaResource extends Resource
                             }),
                     )
                     ->toggleable(),
-                // Solo aparece cuando el pago fue corregido: muestra cómo se
-                // EMITIÓ la factura (snapshot); "Pago" muestra el interno actual.
-                TextColumn::make('pago_original')
-                    ->label('Pago original')
-                    ->badge()
-                    ->color('warning')
-                    ->state(fn (Venta $record): ?string => $record->factura?->forma_pago !== null
-                        && $record->factura->forma_pago !== $record->forma_pago
-                            ? $record->factura->forma_pago
-                            : null)
-                    ->formatStateUsing(fn (?string $state): string => ucfirst((string) $state))
-                    ->placeholder('—')
-                    ->tooltip('Forma de pago con la que se emitió la factura (la columna Pago muestra la corrección interna)')
-                    ->toggleable(),
-                TextColumn::make('cajero.name')->label('Cajero')->placeholder('—'),
-                TextColumn::make('gravado')->label('Gravado')->money('HNL')->toggleable(),
-                TextColumn::make('isv')->label('ISV')->money('HNL')->toggleable(),
-                TextColumn::make('total')->label('Total')->money('HNL')->weight('bold')->sortable(),
+                // Gravado e ISV quedan a mano en el selector de columnas; el ISV
+                // además va debajo del total.
+                TextColumn::make('gravado')->label('Gravado')->money('HNL')->alignEnd()->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('isv')->label('ISV')->money('HNL')->alignEnd()->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('total')
+                    ->label('Total')
+                    ->money('HNL')
+                    ->weight('bold')
+                    ->alignEnd()
+                    ->description(fn (Venta $record): string => 'ISV '.Number::format((float) $record->isv, precision: 2, locale: app()->getLocale()))
+                    ->sortable(),
             ])
             ->filters([
                 SelectFilter::make('tipo')->options(['recibo' => 'Recibo', 'factura' => 'Factura']),
@@ -243,8 +272,10 @@ class VentaResource extends Resource
             ->defaultSort('vendida_at', 'desc')
             ->recordActions([
                 Action::make('pdf')
-                    ->label('Factura')
+                    ->label('Reimprimir')
                     ->icon('heroicon-o-printer')
+                    ->iconButton()
+                    ->tooltip('Reimprimir')
                     // Reimpresión (pedido del cliente): si la venta tiene
                     // comanda, pregunta qué imprimir — factura, comanda o
                     // ambas. Si no tiene (ventas viejas o flag apagado), va
@@ -318,52 +349,62 @@ class VentaResource extends Resource
                     ->label('WhatsApp')
                     ->icon('heroicon-o-chat-bubble-left-right')
                     ->color('success')
+                    ->iconButton()
+                    ->tooltip('Enviar por WhatsApp')
                     ->url(fn (Venta $record): ?string => $record->factura?->urlWhatsApp(), shouldOpenInNewTab: true)
                     ->visible(fn (Venta $record): bool => $record->factura !== null),
-                Action::make('anular_corregir')
-                    ->label('Anular y corregir')
-                    ->icon('heroicon-o-arrow-path')
-                    ->color('warning')
-                    ->requiresConfirmation()
-                    ->modalHeading('Anular y corregir')
-                    ->modalDescription('Se anula esta factura (queda registrada con su motivo) y se reabre el pedido en el POS, ya cargado, para corregirlo y emitir una factura nueva.')
-                    ->schema([
-                        Textarea::make('motivo')->label('Motivo de la anulación')->required()->maxLength(255),
-                    ])
-                    ->visible(fn (Venta $record): bool => Acceso::puede('AnularFactura')
-                        && $record->factura !== null
-                        && ! $record->factura->anulada
-                        && app(FacturacionSarService::class)->puedeAnular($record->factura))
-                    ->action(function (Venta $record, array $data) {
-                        abort_unless(Acceso::puede('AnularFactura'), 403);
+                // Lo destructivo va en el menú ⋮: no queda a un clic
+                // accidental al lado de reimprimir.
+                ActionGroup::make([
+                    Action::make('anular_corregir')
+                        ->label('Anular y corregir')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('warning')
+                        ->requiresConfirmation()
+                        ->modalHeading('Anular y corregir')
+                        ->modalDescription('Se anula esta factura (queda registrada con su motivo) y se reabre el pedido en el POS, ya cargado, para corregirlo y emitir una factura nueva.')
+                        ->schema([
+                            Textarea::make('motivo')->label('Motivo de la anulación')->required()->maxLength(255),
+                        ])
+                        ->visible(fn (Venta $record): bool => Acceso::puede('AnularFactura')
+                            && $record->factura !== null
+                            && ! $record->factura->anulada
+                            && app(FacturacionSarService::class)->puedeAnular($record->factura))
+                        ->action(function (Venta $record, array $data) {
+                            abort_unless(Acceso::puede('AnularFactura'), 403);
 
-                        app(FacturacionSarService::class)->anular($record->factura, $data['motivo'], (int) Auth::id());
+                            app(FacturacionSarService::class)->anular($record->factura, $data['motivo'], (int) Auth::id());
 
-                        Notification::make()->title('Factura anulada')->body('Corregí el pedido y volvé a facturar.')->success()->send();
+                            Notification::make()->title('Factura anulada')->body('Corregí el pedido y volvé a facturar.')->success()->send();
 
-                        return redirect(PuntoDeVenta::getUrl(['rehacer' => $record->id]));
-                    }),
-                Action::make('anular')
-                    ->label('Solo anular')
-                    ->icon('heroicon-o-x-circle')
-                    ->color('danger')
-                    ->requiresConfirmation()
-                    ->modalHeading('Anular factura')
-                    ->modalDescription('La factura no se borra: queda registrada como anulada con su motivo. El correlativo SAR no se reutiliza.')
-                    ->schema([
-                        Textarea::make('motivo')->label('Motivo de anulación')->required()->maxLength(255),
-                    ])
-                    ->visible(fn (Venta $record): bool => Acceso::puede('AnularFactura')
-                        && $record->factura !== null
-                        && ! $record->factura->anulada
-                        && app(FacturacionSarService::class)->puedeAnular($record->factura))
-                    ->action(function (Venta $record, array $data): void {
-                        abort_unless(Acceso::puede('AnularFactura'), 403);
+                            return redirect(PuntoDeVenta::getUrl(['rehacer' => $record->id]));
+                        }),
+                    Action::make('anular')
+                        ->label('Solo anular')
+                        ->icon('heroicon-o-x-circle')
+                        ->color('danger')
+                        ->requiresConfirmation()
+                        ->modalHeading('Anular factura')
+                        ->modalDescription('La factura no se borra: queda registrada como anulada con su motivo. El correlativo SAR no se reutiliza.')
+                        ->schema([
+                            Textarea::make('motivo')->label('Motivo de anulación')->required()->maxLength(255),
+                        ])
+                        ->visible(fn (Venta $record): bool => Acceso::puede('AnularFactura')
+                            && $record->factura !== null
+                            && ! $record->factura->anulada
+                            && app(FacturacionSarService::class)->puedeAnular($record->factura))
+                        ->action(function (Venta $record, array $data): void {
+                            abort_unless(Acceso::puede('AnularFactura'), 403);
 
-                        app(FacturacionSarService::class)->anular($record->factura, $data['motivo'], (int) Auth::id());
+                            app(FacturacionSarService::class)->anular($record->factura, $data['motivo'], (int) Auth::id());
 
-                        Notification::make()->title('Factura anulada')->success()->send();
-                    }),
+                            Notification::make()->title('Factura anulada')->success()->send();
+                        }),
+                ])
+                    ->label('Anular')
+                    ->tooltip('Anular')
+                    ->icon('heroicon-m-ellipsis-vertical')
+                    ->color('gray'),
             ])
             // Mismo tope que una tanda de la caja: pasado eso, la casilla de
             // seleccionar se apaga sola en la tabla.
