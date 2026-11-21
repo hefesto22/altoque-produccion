@@ -69,6 +69,40 @@
         .pos-chip:hover { background: rgba(128, 128, 128, .2); }
         .pos-chip-activo { background: var(--pos-marca); border-color: transparent; color: #fff; }
         .pos-chip:disabled { opacity: .5; cursor: not-allowed; }
+
+        /*
+         * Acciones de cada pedido por cobrar. Botón plano por la misma razón
+         * que el mosaico: eran 7 x-filament::button por pedido (~1.5 KB cada
+         * uno, armados en el servidor) y con 30 pedidos en hora pico sumaban
+         * ~300 KB a CADA toque del POS, aunque la lista estuviera cerrada.
+         * El bloqueo mientras viaja el request (lo que evita cobrar dos veces
+         * con un doble toque) lo da el <fieldset> que los envuelve.
+         */
+        .pos-acciones { display: flex; flex-wrap: wrap; gap: .3rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+        .pos-accion {
+            display: inline-flex; align-items: center; justify-content: center; gap: .25rem;
+            min-height: 1.85rem; padding: .3rem .7rem; border-radius: .5rem;
+            font-size: .75rem; font-weight: 600; line-height: 1; white-space: nowrap;
+            border: 1px solid transparent; color: #fff; cursor: pointer;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+            transition: filter .12s ease, background-color .12s ease, opacity .12s ease;
+        }
+        .pos-accion:hover { filter: brightness(.92); }
+        .pos-accion:active { transform: translateY(1px); }
+        .pos-accion:focus-visible { outline: 2px solid var(--pos-marca); outline-offset: 2px; }
+        .pos-accion:disabled { opacity: .5; cursor: progress; filter: none; transform: none; }
+        .pos-accion-marca { background: var(--pos-marca); }
+        .pos-accion-exito { background: #16a34a; }
+        .pos-accion-info  { background: #2563eb; }
+        .pos-accion-aviso { background: #f59e0b; color: #1c1917; }
+        /* Con borde: las que no cobran de una, piden un paso más. */
+        .pos-accion-borde-marca, .pos-accion-borde-gris, .pos-accion-borde-peligro { background: transparent; box-shadow: none; }
+        .pos-accion-borde-marca   { color: var(--pos-marca); border-color: var(--pos-marca); }
+        .pos-accion-borde-gris    { color: inherit; border-color: rgba(128, 128, 128, .45); }
+        .pos-accion-borde-peligro { color: #dc2626; border-color: #dc2626; }
+        .dark .pos-accion-borde-marca   { color: color-mix(in srgb, var(--pos-marca) 60%, #fff); border-color: color-mix(in srgb, var(--pos-marca) 60%, #fff); }
+        .dark .pos-accion-borde-peligro { color: #f87171; border-color: #f87171; }
+        .pos-accion-borde-marca:hover, .pos-accion-borde-gris:hover, .pos-accion-borde-peligro:hover { filter: none; background: rgba(128, 128, 128, .12); }
     </style>
 
     {{-- Todo el POS en MAYÚSCULAS para lectura rápida en caja.
@@ -206,7 +240,10 @@
             {{-- El poll se PAUSA mientras hay un modal abierto: cada refresco
                  re-renderiza el POS entero y, si cae mientras el cajero
                  escribe, se siente como un tirón. --}}
-            <div @if (! $mostrarFactura && ! $personalizando && ! $mostrarCierre && ! $mostrarApertura && ! $notando) wire:poll.15s @endif>
+            {{-- Y no re-dibuja a ciegas: revisarPendientes() compara una huella
+                 de la lista y, si no cambió, responde sin HTML (skipRender).
+                 Antes eran ~250 KB cada 15 s por aparato, todo el día. --}}
+            <div @if (! $mostrarFactura && ! $personalizando && ! $mostrarCierre && ! $mostrarApertura && ! $notando) wire:poll.15s="revisarPendientes" @endif>
             @php($pendientes = $this->pedidosPendientes)
             @if (count($pendientes))
                 {{-- Abrir y cerrar es puro UI: lo maneja Alpine en el navegador.
@@ -219,6 +256,7 @@
                         <span x-text="abierto ? '▲' : '▼'">▼</span>
                     </x-filament::button>
                     <div x-cloak x-show="abierto" style="display:flex; flex-direction:column; gap:.5rem; margin-top:.6rem;">
+                        @php($accionesPendiente = 'iniciarAgregar, cancelarAgregar, cobrarPendienteCF, pedirBancoPendiente, pedirMixtoPendiente, facturarPendienteRtn, pedirAnularPendiente')
                         @foreach ($pendientes as $p)
                             @php($enAgregado = $agregandoAId === $p->id)
                             <div style="border:1.5px solid {{ $enAgregado ? '#22c55e' : '#f59e0b' }}; background:{{ $enAgregado ? 'rgba(34,197,94,.10)' : 'transparent' }}; border-radius:.6rem; padding:.6rem .75rem; display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; text-transform:uppercase;">
@@ -297,27 +335,31 @@
                                         </div>
                                     </div>
                                 @else
-                                    <div style="display:flex; gap:.3rem; flex-wrap:wrap;">
+                                    {{-- Botones planos (ver .pos-accion). El <fieldset> se deshabilita
+                                         mientras viaja CUALQUIER acción de pendientes, no solo la del
+                                         botón tocado: un doble toque, o Efectivo y después Tarjeta
+                                         del mismo pedido, no puede cobrarlo dos veces. --}}
+                                    <fieldset class="pos-acciones" wire:loading.attr="disabled" wire:target="{{ $accionesPendiente }}">
                                         {{-- Agregar a la cuenta: lo del salón. El cliente pidió otra
                                              bebida o se le olvidó algo — se le suma a ESTA orden y se
                                              cobra todo junto al final, con una sola factura. --}}
                                         @if ($this->puedeAgregarACuenta())
                                             @if ($enAgregado)
-                                                <x-filament::button size="xs" color="success" wire:click="cancelarAgregar">✓ Agregando — tocá para salir</x-filament::button>
+                                                <button type="button" class="pos-accion pos-accion-exito" wire:click="cancelarAgregar">✓ Agregando — tocá para salir</button>
                                             @else
-                                                <x-filament::button size="xs" color="primary" wire:click="iniciarAgregar({{ $p->id }})">+ Agregar</x-filament::button>
+                                                <button type="button" class="pos-accion pos-accion-marca" wire:click="iniciarAgregar({{ $p->id }})">+ Agregar</button>
                                             @endif
                                         @endif
 
                                         @if ($this->puedeCobrar())
-                                            <x-filament::button size="xs" color="success" wire:click="cobrarPendienteCF({{ $p->id }}, 'efectivo')">Efectivo</x-filament::button>
-                                            <x-filament::button size="xs" color="info" wire:click="cobrarPendienteCF({{ $p->id }}, 'tarjeta')">Tarjeta</x-filament::button>
-                                            <x-filament::button size="xs" color="warning" wire:click="pedirBancoPendiente({{ $p->id }}, 'transferencia')">Transferencia</x-filament::button>
-                                            <x-filament::button size="xs" color="primary" outlined wire:click="pedirMixtoPendiente({{ $p->id }})">Mixto</x-filament::button>
-                                            <x-filament::button size="xs" color="gray" outlined wire:click="facturarPendienteRtn({{ $p->id }})">Factura RTN</x-filament::button>
-                                            <x-filament::button size="xs" color="danger" outlined wire:click="pedirAnularPendiente({{ $p->id }})">Anular</x-filament::button>
+                                            <button type="button" class="pos-accion pos-accion-exito" wire:click="cobrarPendienteCF({{ $p->id }}, 'efectivo')">Efectivo</button>
+                                            <button type="button" class="pos-accion pos-accion-info" wire:click="cobrarPendienteCF({{ $p->id }}, 'tarjeta')">Tarjeta</button>
+                                            <button type="button" class="pos-accion pos-accion-aviso" wire:click="pedirBancoPendiente({{ $p->id }}, 'transferencia')">Transferencia</button>
+                                            <button type="button" class="pos-accion pos-accion-borde-marca" wire:click="pedirMixtoPendiente({{ $p->id }})">Mixto</button>
+                                            <button type="button" class="pos-accion pos-accion-borde-gris" wire:click="facturarPendienteRtn({{ $p->id }})">Factura RTN</button>
+                                            <button type="button" class="pos-accion pos-accion-borde-peligro" wire:click="pedirAnularPendiente({{ $p->id }})">Anular</button>
                                         @endif
-                                    </div>
+                                    </fieldset>
                                 @endif
                             </div>
                         @endforeach

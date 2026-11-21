@@ -32,6 +32,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Locked;
 use Throwable;
 
 /**
@@ -260,6 +261,14 @@ class PuntoDeVenta extends Page
 
     /** Etiqueta de la cuenta abierta (LOC-2 · MAURICIO) para el banner. */
     public string $agregandoEtiqueta = '';
+
+    /**
+     * Huella de "Pedidos por cobrar" tal como está pintada en pantalla. El
+     * poll la compara para decidir si vale la pena re-dibujar el POS (ver
+     * revisarPendientes). Locked: solo la escribe el servidor.
+     */
+    #[Locked]
+    public string $huellaPendientes = '';
 
     /** @var array<int, int> ids de productos con alerta de reposición activa */
     public array $productosBajos = [];
@@ -1812,6 +1821,62 @@ class PuntoDeVenta extends Page
             ->orderBy('vendida_at')
             ->get()
             ->all();
+    }
+
+    /**
+     * Lo que llama el poll de 15 s del POS.
+     *
+     * Antes era un `$refresh` pelado: el POS entero (~250 KB) se re-dibujaba y
+     * viajaba cada 15 s en cada aparato, todo el día, aunque no hubiera
+     * cambiado nada. Y como Livewire no manda dos requests a la vez del mismo
+     * componente, el toque del cajero que caía mientras ese poll iba en camino
+     * tenía que esperarlo.
+     *
+     * Ahora pregunta primero con una sola consulta sobre el índice parcial
+     * `ventas_pendientes_idx`. Si la lista es la misma que está en pantalla no
+     * se re-dibuja nada (`skipRender`) y la respuesta baja a un par de KB. Si
+     * cambió, el render normal pinta la lista nueva y rendering() guarda la
+     * huella nueva.
+     */
+    public function revisarPendientes(): void
+    {
+        if ($this->calcularHuellaPendientes() === $this->huellaPendientes) {
+            $this->skipRender();
+        }
+    }
+
+    /**
+     * Hook de Livewire antes de cada render: deja la huella igual a lo que se
+     * va a pintar. Así, si otra acción (cobrar, anular, agregar) ya re-dibujó
+     * la lista, el poll siguiente no la vuelve a mandar.
+     */
+    public function rendering(): void
+    {
+        $this->huellaPendientes = $this->calcularHuellaPendientes();
+    }
+
+    /**
+     * Cuántos hay, el último que entró, cuánto suman y cuándo cambió el más
+     * reciente. Con eso se nota un pedido nuevo (cuenta e id), uno cobrado o
+     * anulado (cuenta y suma) y uno al que le agregaron platos (suma y
+     * updated_at; va la suma porque updated_at es de segundos).
+     */
+    private function calcularHuellaPendientes(): string
+    {
+        if (! $this->puedeVerPendientes()) {
+            return '';
+        }
+
+        $fila = Venta::query()
+            ->pendientes()
+            ->selectRaw('count(*) as n, coalesce(max(id), 0) as ultimo, coalesce(sum(total), 0) as suma, max(updated_at) as cambio')
+            ->first();
+
+        if ($fila === null) {
+            return '';
+        }
+
+        return sprintf('%d|%d|%s|%s', (int) $fila->n, (int) $fila->ultimo, (string) $fila->suma, (string) $fila->cambio);
     }
 
     /** Cobra un pendiente a Consumidor Final (sin RTN) sin banco: efectivo o tarjeta. */

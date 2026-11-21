@@ -94,8 +94,10 @@ class AdminPanelProvider extends PanelProvider
                 PanelsRenderHook::PAGE_START,
                 fn (): string => Blade::render('@livewire(\'aviso-pago-mensual\')'),
             )
-            ->databaseNotifications()
-            ->databaseNotificationsPolling('30s')
+            // Sin databaseNotifications(): nada en el sistema manda notificaciones
+            // a la base (todo son avisos en pantalla), y la campanita consultaba
+            // al servidor cada 30 s en cada pestaña abierta, todo el día. Si
+            // algún día se necesitan, volver a activarla con su polling.
             ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
             ->sidebarCollapsibleOnDesktop();
     }

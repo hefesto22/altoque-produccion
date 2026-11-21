@@ -256,6 +256,54 @@ sudo nginx -t          # NO debe romper la config del otro sitio
 sudo systemctl reload nginx
 ```
 
+### 8.1 Compresión gzip (obligatoria — sin esto el POS va lento)
+
+El `nginx.conf` de Ubuntu trae `gzip on;` pero con `gzip_types` **comentado**:
+solo comprime `text/html`. Cada toque del POS es una respuesta JSON de Livewire
+de ~250 KB, y sin gzip viaja entera (medido 2026-11-21: 260 KB → 17 KB con gzip,
+request de ~495 ms → ~145 ms). Va en un snippet incluido SOLO en los vhosts de
+altoque (prod y pruebas), para no tocar los otros sistemas del servidor:
+
+```bash
+sudo tee /etc/nginx/snippets/altoque-gzip.conf > /dev/null <<'EOF'
+gzip on;
+gzip_vary on;
+gzip_proxied any;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_types application/json text/plain text/css application/javascript text/javascript image/svg+xml;
+EOF
+```
+
+Y dentro de CADA bloque `server { }` de `altoque.cloud` y `pruebas.altoque.cloud`
+(el de 443 y el de 80), debajo de `server_name`:
+
+```nginx
+    include snippets/altoque-gzip.conf;
+```
+
+Después `sudo nginx -t && sudo systemctl reload nginx`. Verificación: en el
+navegador, Network → un request a `/livewire/update` tiene que decir
+`content-encoding: gzip` y pesar ~17 KB, no ~250 KB.
+
+### 8.2 Opcache (los dos sitios comparten UN php8.4-fpm)
+
+`altoque.cloud` y `pruebas.altoque.cloud` corren en el mismo pool, así que
+comparten una sola memoria de opcache (~28,000 archivos PHP entre los dos). Con
+los defaults (128 MB / 10,000 archivos) se llena y deja de cachear. Vive en
+`/etc/php/8.4/fpm/conf.d/99-opcache-altoque.ini` (2026-08-22):
+
+```ini
+opcache.memory_consumption=512
+opcache.interned_strings_buffer=64
+opcache.max_accelerated_files=65407
+```
+
+`opcache.validate_timestamps` se deja en 1 a propósito: en 0 hay que reiniciar
+FPM en cada deploy, y si se olvida el sitio sirve código viejo en silencio.
+Aplicar con `sudo systemctl restart php8.4-fpm` y verificar con
+`php-fpm8.4 -i | grep opcache` (el `php -i` del CLI usa otro php.ini).
+
 ---
 
 ## 9. DNS + SSL
