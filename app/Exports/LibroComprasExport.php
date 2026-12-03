@@ -20,7 +20,7 @@ use Maatwebsite\Excel\Concerns\WithMapping;
  * @implements FromQuery<Compra>
  * @implements WithMapping<Compra>
  */
-class LibroComprasExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping
+class LibroComprasExport extends ReporteFiscalExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping
 {
     use Exportable;
 
@@ -47,10 +47,22 @@ class LibroComprasExport implements FromQuery, ShouldAutoSize, WithHeadings, Wit
         return ['Fecha', 'Factura', 'Proveedor', 'RTN', 'Exento', 'Gravado 15%', 'ISV (crédito)', 'Total'];
     }
 
+    /** @return list<string> Exento, Gravado, ISV y Total */
+    protected function columnasDeMonto(): array
+    {
+        return ['E', 'F', 'G', 'H'];
+    }
+
+    /** @return list<string> Factura del proveedor y RTN */
+    protected function columnasDeTexto(): array
+    {
+        return ['B', 'D'];
+    }
+
     /**
      * @param Compra $compra
      *
-     * @return array<int, string>
+     * @return array<int, string|float>
      */
     public function map($compra): array
     {
@@ -59,10 +71,10 @@ class LibroComprasExport implements FromQuery, ShouldAutoSize, WithHeadings, Wit
             $compra->numero_factura ?? '—',
             $compra->proveedor_nombre,
             $compra->proveedor_rtn ?? '—',
-            number_format((float) $compra->exento, 2),
-            number_format((float) $compra->gravado, 2),
-            number_format((float) $compra->isv, 2),
-            number_format((float) $compra->total, 2),
+            self::monto($compra->exento),
+            self::monto($compra->gravado),
+            self::monto($compra->isv),
+            self::monto($compra->total),
         ];
     }
 }

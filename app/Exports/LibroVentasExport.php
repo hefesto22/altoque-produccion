@@ -20,7 +20,7 @@ use Maatwebsite\Excel\Concerns\WithMapping;
  * @implements FromQuery<Factura>
  * @implements WithMapping<Factura>
  */
-class LibroVentasExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping
+class LibroVentasExport extends ReporteFiscalExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping
 {
     use Exportable;
 
@@ -47,10 +47,22 @@ class LibroVentasExport implements FromQuery, ShouldAutoSize, WithHeadings, With
         return ['Factura', 'RTN', 'Cliente', 'Exento', 'Gravado 15%', 'ISV', 'Total', 'Estado', 'Fecha emisión', 'Exonerado', 'Orden compra exenta'];
     }
 
+    /** @return list<string> Exento, Gravado, ISV, Total y Exonerado */
+    protected function columnasDeMonto(): array
+    {
+        return ['D', 'E', 'F', 'G', 'J'];
+    }
+
+    /** @return list<string> Factura, RTN y Orden de compra exenta */
+    protected function columnasDeTexto(): array
+    {
+        return ['A', 'B', 'K'];
+    }
+
     /**
      * @param Factura $factura
      *
-     * @return array<int, string>
+     * @return array<int, string|float>
      */
     public function map($factura): array
     {
@@ -58,13 +70,13 @@ class LibroVentasExport implements FromQuery, ShouldAutoSize, WithHeadings, With
             $factura->numero,
             $factura->rtn_cliente,
             $factura->nombre_cliente,
-            number_format((float) $factura->exento, 2),
-            number_format((float) $factura->gravado, 2),
-            number_format((float) $factura->isv, 2),
-            number_format((float) $factura->total, 2),
+            self::monto($factura->exento),
+            self::monto($factura->gravado),
+            self::monto($factura->isv),
+            self::monto($factura->total),
             $factura->anulada ? 'ANULADA' : 'Vigente',
             $factura->emitida_at->format('d/m/Y H:i'),
-            number_format((float) $factura->exonerado, 2),
+            self::monto($factura->exonerado),
             $factura->orden_compra_exenta ?? '',
         ];
     }

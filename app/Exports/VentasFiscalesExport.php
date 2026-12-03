@@ -19,7 +19,7 @@ use Maatwebsite\Excel\Concerns\WithMapping;
  * @implements FromQuery<Venta>
  * @implements WithMapping<Venta>
  */
-class VentasFiscalesExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping
+class VentasFiscalesExport extends ReporteFiscalExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping
 {
     use Exportable;
 
@@ -46,10 +46,22 @@ class VentasFiscalesExport implements FromQuery, ShouldAutoSize, WithHeadings, W
         return ['#', 'Tipo', 'Documento', 'RTN', 'Gravado', 'Exento', 'ISV', 'Total', 'Fecha', 'Exonerado'];
     }
 
+    /** @return list<string> Gravado, Exento, ISV, Total y Exonerado */
+    protected function columnasDeMonto(): array
+    {
+        return ['E', 'F', 'G', 'H', 'J'];
+    }
+
+    /** @return list<string> Documento y RTN */
+    protected function columnasDeTexto(): array
+    {
+        return ['C', 'D'];
+    }
+
     /**
      * @param Venta $venta
      *
-     * @return array<int, string>
+     * @return array<int, string|float>
      */
     public function map($venta): array
     {
@@ -58,12 +70,12 @@ class VentasFiscalesExport implements FromQuery, ShouldAutoSize, WithHeadings, W
             ucfirst($venta->tipo),
             $venta->tipo === 'factura' ? ($venta->factura?->numero ?? '—') : ($venta->numero_recibo ?? '—'),
             $venta->rtn_cliente ?? '—',
-            number_format((float) $venta->gravado, 2),
-            number_format((float) $venta->exento, 2),
-            number_format((float) $venta->isv, 2),
-            number_format((float) $venta->total, 2),
+            self::monto($venta->gravado),
+            self::monto($venta->exento),
+            self::monto($venta->isv),
+            self::monto($venta->total),
             $venta->vendida_at->format('d/m/Y H:i'),
-            number_format((float) $venta->exonerado, 2),
+            self::monto($venta->exonerado),
         ];
     }
 }
