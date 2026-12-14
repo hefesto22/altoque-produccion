@@ -123,3 +123,53 @@ it('usa el nombre guardado si el RTN ya es un cliente registrado', function () {
 
     expect(Factura::query()->latest('id')->firstOrFail()->nombre_cliente)->toBe('LDC SERVICIOS');
 });
+
+// ─────────────────── Factura detallada (--linea) ───────────────────
+// Segundo caso real (12/12/2026): Cruz Roja pidió la factura con el detalle,
+// no con la línea única "Alimentación".
+
+it('con --linea emite la factura DETALLADA, renglón por renglón, por la suma de los renglones', function () {
+    $this->artisan('facturas:registrar-atrasada', [
+        '--fecha'     => '2026-11-09 19:43',
+        '--linea'     => ['20|Burritas|40', '18|Almuerzo con res|110', '2|Cena con pollo|120'],
+        '--rtn'       => '05019008175058',
+        '--nombre'    => 'Cruz Roja Hondureña',
+        '--confirmar' => true,
+    ])->assertSuccessful();
+
+    $factura = Factura::query()->latest('id')->firstOrFail();
+    $renglones = $factura->venta->items()->orderBy('id')->get()
+        ->map(fn ($i): array => [(int) $i->cantidad, $i->nombre, (float) $i->precio_unitario])
+        ->all();
+
+    // 20×40 + 18×110 + 2×120 = 800 + 1,980 + 240 = 3,020, con el ISV adentro.
+    expect($factura->detallada)->toBeTrue()
+        ->and($factura->emitida_at->format('Y-m-d H:i'))->toBe('2026-11-09 19:43')
+        ->and((float) $factura->total)->toBe(3020.00)
+        ->and(round((float) $factura->gravado + (float) $factura->isv, 2))->toBe(3020.00)
+        ->and($renglones)->toBe([
+            [20, 'BURRITAS', 40.0],
+            [18, 'ALMUERZO CON RES', 110.0],
+            [2, 'CENA CON POLLO', 120.0],
+        ]);
+
+    // El dinero entró a la gaveta de ese turno: los 100 de la venta normal + 3,020.
+    expect((float) $this->corte->fresh()->total_efectivo)->toBe(3120.00);
+});
+
+it('no acepta --total y --linea a la vez', function () {
+    $this->artisan('facturas:registrar-atrasada', [...opcionesFacturaLdc(), '--linea' => ['1|Algo|10']])
+        ->assertFailed();
+
+    expect(Factura::query()->count())->toBe(1);
+});
+
+it('rechaza un renglón mal escrito sin emitir nada', function () {
+    $opciones = opcionesFacturaLdc();
+    unset($opciones['--total']);
+
+    $this->artisan('facturas:registrar-atrasada', [...$opciones, '--linea' => ['veinte|Burritas|40']])
+        ->assertFailed();
+
+    expect(Factura::query()->count())->toBe(1);
+});

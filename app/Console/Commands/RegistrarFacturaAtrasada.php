@@ -36,15 +36,19 @@ use Throwable;
  *
  * La venta pasa por el mismo VentaService del POS, con el reloj puesto en
  * esa fecha: vendida_at, emitida_at y el número de orden salen de ese día.
- * Factura no detallada (una línea con el concepto de la empresa), y entra
- * al turno que estaba abierto a esa hora. Si ese turno ya cerró, se le
+ * Con --total sale NO detallada (una línea con el concepto de la empresa);
+ * con una o más --linea sale DETALLADA, renglón por renglón (segundo caso:
+ * Cruz Roja, 12/12/2026, que pidió el detalle). Todo grava ISV 15%, con el
+ * impuesto incluido en el precio, como el resto del menú. Entra al turno que
+ * estaba abierto a esa hora. Si ese turno ya cerró, se le
  * recalculan los totales: el dinero estuvo en esa gaveta.
  */
 class RegistrarFacturaAtrasada extends Command
 {
     protected $signature = 'facturas:registrar-atrasada
         {--fecha= : Fecha y hora de la venta, hora de Honduras (ej. "2026-11-09 19:43")}
-        {--total= : Total cobrado, con ISV incluido (ej. 285)}
+        {--total= : Total cobrado, con ISV incluido (ej. 285). Factura de una sola línea}
+        {--linea=* : Renglón de factura DETALLADA, repetible: "cantidad|descripción|precio unitario con ISV" (ej. "20|Burritas|40")}
         {--rtn= : RTN del cliente, 14 dígitos}
         {--nombre= : Nombre del cliente (si el RTN ya está registrado se usa el nombre guardado)}
         {--cajero= : ID del usuario a quien se le registra (por defecto, el de la última venta de ese turno)}
@@ -69,12 +73,28 @@ class RegistrarFacturaAtrasada extends Command
         }
 
         $totalTexto = $this->opcion('total');
+        $lineasTexto = $this->lineasPedidas();
 
-        if ($totalTexto === null || ! is_numeric($totalTexto) || (float) $totalTexto <= 0) {
-            return $this->fallar('--total es obligatorio y tiene que ser mayor que cero (ej. 285).');
+        if (($totalTexto === null) === ($lineasTexto === [])) {
+            return $this->fallar('Pasa --total (factura de una línea) o una o más --linea (factura detallada): una de las dos.');
         }
 
-        $total = round((float) $totalTexto, 2);
+        if ($lineasTexto !== []) {
+            $renglones = $this->leerLineas($lineasTexto);
+
+            if (is_string($renglones)) {
+                return $this->fallar($renglones);
+            }
+
+            $detallada = true;
+        } else {
+            if (! is_numeric($totalTexto) || (float) $totalTexto <= 0) {
+                return $this->fallar('--total tiene que ser un número mayor que cero (ej. 285).');
+            }
+
+            $renglones = [['cantidad' => 1, 'descripcion' => self::PRODUCTO, 'precio' => round((float) $totalTexto, 2)]];
+            $detallada = false;
+        }
 
         try {
             $rtn = new RTN((string) $this->opcion('rtn'));
@@ -152,13 +172,24 @@ class RegistrarFacturaAtrasada extends Command
         }
 
         // ── Vista previa (no guarda nada) ───────────────────────────────
-        $resumen = $calculador->calcular([new LineaVenta(0, self::PRODUCTO, $total, 1, gravaIsv: true)]);
+        $resumen = $calculador->calcular(array_map(
+            static fn (array $r): LineaVenta => new LineaVenta(0, $r['descripcion'], $r['precio'], $r['cantidad'], gravaIsv: true),
+            $renglones,
+        ));
+
+        $filasDetalle = $detallada
+            ? array_map(static fn (array $r): array => [
+                'Detalle',
+                $r['cantidad'].' × '.$r['descripcion'].' a '.number_format($r['precio'], 2).' = '.number_format($r['cantidad'] * $r['precio'], 2),
+            ], $renglones)
+            : [];
 
         $this->table(['', 'Se va a registrar'], [
             ['Fecha y hora', $fecha->format('d/m/Y H:i')],
             ['Cliente', mb_strtoupper($nombre).' · RTN '.$rtn],
-            ['Factura', $cai->formatearNumero($cai->siguienteCorrelativo()).' · no detallada'],
+            ['Factura', $cai->formatearNumero($cai->siguienteCorrelativo()).' · '.($detallada ? 'detallada' : 'no detallada')],
             ['Factura anterior', $anterior !== null ? $anterior->numero.' · '.$anterior->emitida_at->format('d/m/Y H:i') : '—'],
+            ...$filasDetalle,
             ['Gravado', number_format($resumen->gravado, 2)],
             ['ISV', number_format($resumen->isv, 2)],
             ['Total', number_format($resumen->total, 2)],
@@ -179,19 +210,25 @@ class RegistrarFacturaAtrasada extends Command
         Carbon::setTestNow($fecha);
 
         try {
-            $factura = DB::transaction(function () use ($ventas, $caja, $corte, $cajero, $rtn, $nombre, $total, $fecha, $relojAntes): Factura {
+            $factura = DB::transaction(function () use ($ventas, $caja, $corte, $cajero, $rtn, $nombre, $renglones, $detallada, $fecha, $relojAntes): Factura {
                 $producto = Producto::query()->firstOrCreate(
                     ['nombre' => self::PRODUCTO, 'es_sistema' => false],
                     ['categoria' => 'extra', 'precio' => 0, 'grava_isv' => true, 'activo' => false],
                 );
 
+                // Todos los renglones cuelgan del mismo producto interno (inactivo,
+                // fuera del menú); lo que sale en el papel es el nombre de cada
+                // renglón, que queda congelado en venta_items.
                 $factura = $ventas->registrarFactura(
-                    [new LineaVenta($producto->id, self::PRODUCTO, $total, 1, gravaIsv: true)],
+                    array_map(
+                        static fn (array $r): LineaVenta => new LineaVenta($producto->id, $r['descripcion'], $r['precio'], $r['cantidad'], gravaIsv: true),
+                        $renglones,
+                    ),
                     $cajero->id,
                     $rtn,
                     $nombre,
                     'efectivo',
-                    detallada: false,
+                    detallada: $detallada,
                 );
 
                 // El VentaService la mete al turno abierto AHORA (si hay uno);
@@ -239,6 +276,50 @@ class RegistrarFacturaAtrasada extends Command
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /** @return list<string> los --linea que vinieron, sin vacíos */
+    private function lineasPedidas(): array
+    {
+        $valor = $this->option('linea');
+
+        if (! is_array($valor)) {
+            return [];
+        }
+
+        $lineas = [];
+
+        foreach ($valor as $linea) {
+            if (is_string($linea) && trim($linea) !== '') {
+                $lineas[] = trim($linea);
+            }
+        }
+
+        return $lineas;
+    }
+
+    /**
+     * "20|Burritas|40" → 20 × BURRITAS a L.40.00 (precio unitario con ISV).
+     *
+     * @param list<string> $textos
+     *
+     * @return list<array{cantidad: int, descripcion: string, precio: float}>|string los renglones, o el error del primero que no se entiende
+     */
+    private function leerLineas(array $textos): array|string
+    {
+        $renglones = [];
+
+        foreach ($textos as $texto) {
+            $partes = array_map('trim', explode('|', $texto));
+
+            if (count($partes) !== 3 || ! ctype_digit($partes[0]) || (int) $partes[0] < 1 || $partes[1] === '' || ! is_numeric($partes[2]) || (float) $partes[2] <= 0) {
+                return "Renglón inválido: \"{$texto}\". Formato: \"cantidad|descripción|precio unitario\" (ej. \"20|Burritas|40\").";
+            }
+
+            $renglones[] = ['cantidad' => (int) $partes[0], 'descripcion' => mb_strtoupper($partes[1]), 'precio' => round((float) $partes[2], 2)];
+        }
+
+        return $renglones;
     }
 
     private function opcion(string $nombre): ?string
