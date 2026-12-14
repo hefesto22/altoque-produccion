@@ -102,14 +102,14 @@ class MenuPantalla extends Component
 
         $e = EmpresaSetting::actual();
 
-        // Texto escrito a mano en Datos de la Empresa → Pantalla de menú. Si
-        // está, manda: el negocio anuncia sus precios como quiere (pollo L.60 y
-        // cerdo L.70 aunque compartan nivel de combo) sin tocar productos ni
-        // niveles. Vacío: la línea se calcula de los productos del día.
-        $porcionesTexto = trim((string) $e->menu_porciones_texto);
+        // Precios fijados en Menú del Día con "Mostrar todos los días": mandan
+        // sobre lo calculado (el negocio anuncia pollo L.60 y cerdo L.70 aunque
+        // compartan nivel de combo) sin tocar productos ni niveles. Apagado: la
+        // línea se calcula de los productos del día.
+        $porcionesFijas = $e->porcionesFijas();
 
-        if ($porcionesTexto !== '') {
-            $individuales = [mb_strtoupper($porcionesTexto)];
+        if ($porcionesFijas !== null) {
+            $individuales = $porcionesFijas;
         }
 
         $logoPath = BrandingSetting::current()->logo_path;

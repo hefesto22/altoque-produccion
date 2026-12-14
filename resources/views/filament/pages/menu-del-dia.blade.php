@@ -65,6 +65,27 @@
             </div>
         </x-filament::section>
 
+        {{-- Porciones individuales de la pantalla del menú. No dependen de la
+             fecha de arriba: ver MenuDelDia::editarPorcionesAction(). --}}
+        @php($porciones = $this->porcionesPantalla())
+        <x-filament::section>
+            <x-slot name="heading">⚜️ Porciones individuales</x-slot>
+            <x-slot name="description">Los precios sueltos que anuncia la pantalla del menú. Aplican a todos los días, no solo a la fecha de arriba.</x-slot>
+            <x-slot name="afterHeader">{{ $this->editarPorcionesAction }}</x-slot>
+
+            @if ($porciones['siempre'])
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; padding:.7rem .9rem; border-radius:.6rem; background:rgba(34,197,94,.08); border:1px solid rgba(34,197,94,.3);">
+                    <x-filament::badge color="success" icon="heroicon-o-check-circle">Todos los días</x-filament::badge>
+                    <span style="font-weight:700; font-size:.9rem;">PORCIONES INDIVIDUALES: {{ implode(', ', $porciones['lineas']) }}</span>
+                </div>
+            @else
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; padding:.7rem .9rem; border:1px dashed rgba(128,128,128,.35); border-radius:.6rem; font-size:.88rem;">
+                    <x-filament::badge color="gray">Automático</x-filament::badge>
+                    <span style="opacity:.8;">La pantalla calcula la línea con los productos marcados de cada día. Para fijar tus precios tocá <strong>Editar porciones</strong> y activá <strong>Mostrar estos precios todos los días</strong>.</span>
+                </div>
+            @endif
+        </x-filament::section>
+
         {{-- Plato especial del día: se crea con el botón del encabezado --}}
         <x-filament::section>
             <x-slot name="heading">🍽️ Plato del día</x-slot>

@@ -7,6 +7,7 @@ namespace App\Filament\Pages;
 use App\Filament\Schemas\Components\MontoField;
 use App\Models\Combo;
 use App\Models\ComboEspecial;
+use App\Models\EmpresaSetting;
 use App\Models\Producto;
 use App\Models\Servicio;
 use App\Models\Tier;
@@ -16,6 +17,8 @@ use App\Support\Acceso;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -174,6 +177,90 @@ class MenuDelDia extends Page
                         ->send();
                 }),
         ];
+    }
+
+    /**
+     * Precios de PORCIONES INDIVIDUALES de la pantalla del menú (pedido del
+     * restaurante, 2026-12-14). Antes era un texto libre escondido en Datos de
+     * la Empresa; acá se editan renglón por renglón junto al resto del menú.
+     *
+     * No dependen de la fecha de arriba: con "Mostrar todos los días" salen
+     * igual en todos los días y servicios. Apagado, la pantalla vuelve a
+     * calcular la línea con los productos marcados de cada día.
+     */
+    public function editarPorcionesAction(): Action
+    {
+        return Action::make('editarPorciones')
+            ->label('Editar porciones')
+            ->icon('heroicon-o-pencil-square')
+            ->color('gray')
+            ->modalHeading('Porciones individuales')
+            ->modalDescription('Lo que la pantalla del menú anuncia en PORCIONES INDIVIDUALES. Aplica a todos los días, no solo a la fecha de arriba.')
+            ->modalSubmitActionLabel('Guardar')
+            ->modalWidth(Width::ExtraLarge)
+            ->fillForm(fn (): array => [
+                'siempre'   => (bool) (EmpresaSetting::actual()->menu_porciones_siempre ?? false),
+                'porciones' => EmpresaSetting::actual()->menu_porciones ?? [],
+            ])
+            ->schema([
+                Toggle::make('siempre')
+                    ->label('Mostrar estos precios todos los días')
+                    ->onColor('success')
+                    ->helperText('Apagado: la pantalla calcula la línea sola con los productos marcados de cada día.'),
+
+                Repeater::make('porciones')
+                    ->label('Porciones')
+                    ->table([
+                        TableColumn::make('Porción'),
+                        TableColumn::make('Precio'),
+                    ])
+                    ->schema([
+                        TextInput::make('nombre')->required()->maxLength(40)->placeholder('Ej: Res'),
+                        MontoField::make('precio', 'Precio'),
+                    ])
+                    ->addActionLabel('Agregar porción')
+                    ->defaultItems(0)
+                    ->reorderable(),
+            ])
+            ->action(function (array $data, Action $action): void {
+                abort_unless(Acceso::puede('View:MenuDelDia'), 403);
+
+                $porciones = array_values((array) ($data['porciones'] ?? []));
+                $siempre = (bool) ($data['siempre'] ?? false);
+
+                if ($siempre && $porciones === []) {
+                    Notification::make()
+                        ->title('Agregá al menos una porción')
+                        ->body('Para mostrarla todos los días tiene que haber algo que mostrar.')
+                        ->warning()
+                        ->seconds(4)
+                        ->send();
+
+                    $action->halt();
+                }
+
+                EmpresaSetting::actual()->guardarPorciones($porciones, $siempre);
+
+                Notification::make()
+                    ->title('Porciones guardadas')
+                    ->body($siempre ? 'La pantalla del menú ya muestra estos precios todos los días.' : 'La pantalla vuelve a calcular la línea con los productos de cada día.')
+                    ->success()
+                    ->seconds(3)
+                    ->send();
+            });
+    }
+
+    /**
+     * Lo que la pantalla anuncia hoy en PORCIONES INDIVIDUALES, para el
+     * resumen de la sección.
+     *
+     * @return array{siempre: bool, lineas: list<string>}
+     */
+    public function porcionesPantalla(): array
+    {
+        $lineas = EmpresaSetting::actual()->porcionesFijas();
+
+        return ['siempre' => $lineas !== null, 'lineas' => $lineas ?? []];
     }
 
     /**

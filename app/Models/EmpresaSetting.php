@@ -26,6 +26,8 @@ use Illuminate\Support\Facades\Cache;
  * @property string|null $horario
  * @property string|null $formas_pago_texto
  * @property string|null $menu_porciones_texto
+ * @property array<int, array<string, mixed>>|null $menu_porciones
+ * @property bool $menu_porciones_siempre
  * @property string $factura_concepto
  * @property bool $factura_detallada
  * @property bool $comanda_en_local
@@ -41,9 +43,11 @@ class EmpresaSetting extends Model
     protected function casts(): array
     {
         return [
-            'factura_detallada'    => 'boolean',
-            'comanda_en_local'     => 'boolean',
-            'dia_limite_anulacion' => 'integer',
+            'factura_detallada'      => 'boolean',
+            'menu_porciones'         => 'array',
+            'menu_porciones_siempre' => 'boolean',
+            'comanda_en_local'       => 'boolean',
+            'dia_limite_anulacion'   => 'integer',
         ];
     }
 
@@ -97,5 +101,79 @@ class EmpresaSetting extends Model
     public function imprimeComandaEnLocal(): bool
     {
         return (bool) ($this->comanda_en_local ?? true);
+    }
+
+    /**
+     * Línea de PORCIONES INDIVIDUALES fijada en Menú del Día, lista para la
+     * pantalla ("RES L.70"), o null si no está en "todos los días": entonces
+     * la pantalla la calcula sola con los productos del día. El `?? false`
+     * cubre una instancia cacheada anterior a la migración.
+     *
+     * @return list<string>|null
+     */
+    public function porcionesFijas(): ?array
+    {
+        if (! (bool) ($this->menu_porciones_siempre ?? false)) {
+            return null;
+        }
+
+        $lineas = [];
+
+        foreach ((array) ($this->menu_porciones ?? []) as $renglon) {
+            $nombre = mb_strtoupper(trim((string) ($renglon['nombre'] ?? '')));
+
+            if ($nombre === '') {
+                continue;
+            }
+
+            $precio = $renglon['precio'] ?? null;
+            $lineas[] = is_numeric($precio) && (float) $precio > 0
+                ? $nombre.' L.'.self::precioCorto((float) $precio)
+                : $nombre;
+        }
+
+        return $lineas === [] ? null : $lineas;
+    }
+
+    /**
+     * Guarda los renglones de PORCIONES INDIVIDUALES como los anuncia la
+     * pantalla: nombre en mayúsculas, precio a dos decimales, sin renglones
+     * vacíos. "Todos los días" sin ningún renglón no tiene sentido: queda
+     * apagado y la pantalla vuelve a calcular la línea.
+     *
+     * @param array<int, mixed> $renglones [['nombre' => 'Res', 'precio' => '70'], ...]
+     */
+    public function guardarPorciones(array $renglones, bool $siempre): void
+    {
+        $limpios = [];
+
+        foreach ($renglones as $renglon) {
+            if (! is_array($renglon)) {
+                continue;
+            }
+
+            $nombre = mb_strtoupper(trim((string) ($renglon['nombre'] ?? '')));
+
+            if ($nombre === '') {
+                continue;
+            }
+
+            $precio = $renglon['precio'] ?? null;
+            $limpios[] = [
+                'nombre' => $nombre,
+                'precio' => is_numeric($precio) ? round((float) $precio, 2) : null,
+            ];
+        }
+
+        $this->update([
+            'menu_porciones'         => $limpios,
+            'menu_porciones_siempre' => $siempre && $limpios !== [],
+        ]);
+    }
+
+    /** 70 → "70", 62.5 → "62.50": en la TV los precios redondos van sin decimales. */
+    public static function precioCorto(float $precio): string
+    {
+        return fmod($precio, 1.0) === 0.0 ? number_format($precio, 0) : number_format($precio, 2);
     }
 }
