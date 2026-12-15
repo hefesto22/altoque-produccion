@@ -1,0 +1,2 @@
+{{-- Moño de regalo sobre la caja de PORCIONES INDIVIDUALES. --}}
+<svg class="mono" viewBox="0 0 54 34" aria-hidden="true"><path d="M27 17C14 2 0 6 4 16c3 8 16 5 23 1z" fill="#d32f2f" stroke="#8e1520" stroke-width="1.5"></path><path d="M27 17C40 2 54 6 50 16c-3 8-16 5-23 1z" fill="#d32f2f" stroke="#8e1520" stroke-width="1.5"></path><path d="M24 19l-7 14 5-2 3 3 2-14z" fill="#b71c1c"></path><path d="M30 19l7 14-5-2-3 3-2-14z" fill="#b71c1c"></path><circle cx="27" cy="17" r="5.5" fill="#e53935" stroke="#8e1520" stroke-width="1.5"></circle></svg>

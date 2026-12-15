@@ -51,6 +51,9 @@
                 <span style="left: {{ ($i * 37 + 11) % 100 }}%; font-size: {{ 1.6 + (($i * 7) % 5) * 0.5 }}vw; -webkit-animation-duration: {{ $dur }}s; animation-duration: {{ $dur }}s; -webkit-animation-delay: -{{ $ret }}s; animation-delay: -{{ $ret }}s;">&#10052;&#xFE0E;</span>
             @endforeach
         </div>
+        {{-- Marco de bastón de caramelo en los bordes de la pantalla. Fixed y
+             fuera de .board: no ocupa lugar ni entra en el ajuste al alto. --}}
+        <div class="marco-baston" aria-hidden="true"><i class="izq"></i><i class="der"></i><i class="abajo"></i></div>
     @endif
 
     {{-- Menú formato flyer, vertical para pantalla tótem (0.70 x 1.90) --}}
@@ -61,7 +64,20 @@
         @endif
 
         <div class="head {{ $bebidas->isNotEmpty() ? 'sin-linea' : '' }}">
-            @if ($logoUrl)
+            @if ($navidad)
+                @include('livewire.navidad.esferas')
+            @endif
+            @if ($logoUrl && $navidad)
+                {{-- En navidad la moneda gira DENTRO de una corona quieta. Cada cara
+                     es un círculo que recorta el emblema redondo del logo. --}}
+                <div class="corona-logo">
+                    @include('livewire.navidad.corona')
+                    <div class="moneda moneda-corona">
+                        <div class="cara"><img src="{{ $logoUrl }}" alt="logo"></div>
+                        <div class="cara reverso" aria-hidden="true"><img src="{{ $logoUrl }}" alt=""></div>
+                    </div>
+                </div>
+            @elseif ($logoUrl)
                 {{-- Dos caras para que el giro de moneda nunca muestre el logo en espejo --}}
                 <div class="moneda">
                     <img src="{{ $logoUrl }}" alt="logo">
@@ -70,7 +86,7 @@
             @endif
             <div class="titulo">{{ $empresa['nombre'] }}</div>
             @if ($navidad)
-                <div class="fiestas">✨ ¡Felices Fiestas! ✨</div>
+                <div class="fiestas">@include('livewire.navidad.icono', ['icono' => 'estrella'])¡Felices Fiestas!@include('livewire.navidad.icono', ['icono' => 'estrella', 'retraso' => -0.8])</div>
             @endif
             <div class="sub">🟡 Menú {{ ucfirst($fecha) }}@if ($servicioNombre)<span class="servicio">{{ mb_strtoupper($servicioNombre) }}</span>@endif</div>
         </div>
@@ -86,7 +102,7 @@
                         <span class="cinta-grupo">
                             @foreach ($bebidas as $b)
                                 <span class="cinta-item">{{ mb_strtoupper($b->nombre) }}<span class="precio">L.{{ number_format((float) $b->precio, 0) }}</span></span>
-                                <span class="cinta-sep">●</span>
+                                @if ($navidad)<span class="cinta-sep sep-navidad">@include('livewire.navidad.icono', ['icono' => $loop->even ? 'baston' : 'estrella-cinta'])</span>@else<span class="cinta-sep">●</span>@endif
                             @endforeach
                         </span>
                     @endforeach
@@ -102,7 +118,20 @@
         {{-- Porciones individuales: pegado a la cinta de bebidas, arriba de todo
              el menú. Es lo primero que pregunta quien no quiere el combo. --}}
         @if (count($individuales))
-            <div class="precios">⚜️ PORCIONES INDIVIDUALES: {{ implode(', ', $individuales) }}</div>
+            @if ($navidad)
+                {{-- Precios en rojo. La línea se escapa ANTES de envolver cada
+                     "L.xx" en su span: nunca se imprime texto sin escapar.
+                     Va en una sola línea a propósito: en esta vista un bloque
+                     php de varias líneas se tragaría los de la nieve de arriba. --}}
+                @php($lineaPorciones = preg_replace('/L\.\d+(?:\.\d{1,2})?/u', '<span class="rojo">$0</span>', e(implode(', ', $individuales))))
+                <div class="precios precios-navidad">
+                    @include('livewire.navidad.nieve-encima')
+                    @include('livewire.navidad.mono')
+                    <span class="precios-texto">@include('livewire.navidad.icono', ['icono' => 'regalo'])<span class="rojo">PORCIONES INDIVIDUALES:</span> {!! $lineaPorciones !!}</span>
+                </div>
+            @else
+                <div class="precios">⚜️ PORCIONES INDIVIDUALES: {{ implode(', ', $individuales) }}</div>
+            @endif
         @endif
 
         {{-- Plato del día: justo debajo de las porciones individuales.
@@ -129,30 +158,51 @@
 
         {{-- Proteínas del día --}}
         @forelse ($proteinas as $p)
-            <div class="item"><span class="ck">✔</span><span>{{ $p->nombre }}</span></div>
+            <div class="item"><span class="ck{{ $navidad && $loop->even ? ' ck-rojo' : '' }}">✔</span><span>{{ $p->nombre }}</span></div>
         @empty
             <div class="item"><span>No hay menú cargado para {{ $servicioNombre ? mb_strtoupper($servicioNombre) : 'este servicio' }}.</span></div>
         @endforelse
 
         {{-- Complementos --}}
         @if ($complementos->isNotEmpty())
-            <div class="seccion">📒 COMPLEMENTOS</div>
-            @foreach ($complementos as $c)
-                <div class="item"><span class="ck">✔</span><span>{{ $c->nombre }}</span></div>
-            @endforeach
+            <div class="complementos-bloque">
+                @if ($navidad)
+                    <div class="seccion titulo-navidad">@include('livewire.navidad.icono', ['icono' => 'acebo'])<span>COMPLEMENTOS</span><span class="linea-navidad"></span></div>
+                @else
+                    <div class="seccion">📒 COMPLEMENTOS</div>
+                @endif
+                @foreach ($complementos as $c)
+                    <div class="item"><span class="ck{{ $navidad && $loop->even ? ' ck-rojo' : '' }}">✔</span><span>{{ $c->nombre }}</span></div>
+                @endforeach
+                @if ($galleta)
+                    @include('livewire.navidad.galleta')
+                @endif
+            </div>
         @endif
 
         {{-- Combos --}}
         @if (count($combos))
-            <div class="combo-h">{{ $navidad ? '🎄' : '🟢' }} PRECIOS EN DESCUENTO</div>
-            @foreach ($combos as $combo)
-                <div class="combo">{{ $combo }}</div>
-            @endforeach
+            @if ($navidad)
+                <div class="combo-h titulo-navidad">@include('livewire.navidad.icono', ['icono' => 'arbol'])<span>PRECIOS EN DESCUENTO</span><span class="linea-navidad"></span></div>
+                @foreach ($combos as $combo)
+                    {{-- "POLLO Ó CERDO + 2 COMPLEMENTOS L.100.00" → nombre, puntos guía, precio. --}}
+                    @php($tienePrecio = str_contains($combo, ' L.'))
+                    <div class="combo combo-navidad"><span>{{ $tienePrecio ? \Illuminate\Support\Str::beforeLast($combo, ' L.') : $combo }}</span>@if ($tienePrecio)<span class="guia"></span><span class="rojo">L.{{ \Illuminate\Support\Str::afterLast($combo, ' L.') }}</span>@endif</div>
+                @endforeach
+            @else
+                <div class="combo-h">🟢 PRECIOS EN DESCUENTO</div>
+                @foreach ($combos as $combo)
+                    <div class="combo">{{ $combo }}</div>
+                @endforeach
+            @endif
         @endif
 
         {{-- Aviso de alergias: justo después de PRECIOS EN DESCUENTO (pedido de
              Mauricio, 2026-11-11), donde se termina de decidir el pedido. --}}
-        <div class="alergias" role="note">
+        <div class="alergias{{ $navidad ? ' alergias-navidad' : '' }}" role="note">
+            @if ($navidad)
+                @include('livewire.navidad.nieve-encima')
+            @endif
             <span class="icono" aria-hidden="true">⚠️</span>
             <span class="texto">
                 <strong>¿ES ALÉRGICO A ALGÚN ALIMENTO?</strong>
@@ -163,7 +213,11 @@
         {{-- Platillos completos (con nombre y precio fijo). El plato del día
              ya salió arriba; acá solo van los permanentes. --}}
         @if ($platillos->isNotEmpty())
-            <div class="combo-h">{{ $navidad ? '🎁' : '⭐' }} PLATILLOS COMPLETOS</div>
+            @if ($navidad)
+                <div class="combo-h titulo-navidad">@include('livewire.navidad.icono', ['icono' => 'regalo-titulo'])<span>PLATILLOS COMPLETOS</span><span class="linea-navidad"></span></div>
+            @else
+                <div class="combo-h">⭐ PLATILLOS COMPLETOS</div>
+            @endif
             @foreach ($platillos as $ce)
                 <div class="combo">
                     {{ mb_strtoupper($ce['nombre']) }} L.{{ number_format($ce['precio'], 2) }}
@@ -179,6 +233,9 @@
             @if ($empresa['formas_pago_texto'])<div class="pie">💳 {{ $empresa['formas_pago_texto'] }}</div>@endif
             @if ($empresa['direccion'])<div class="pie">📍 {{ $empresa['direccion'] }}</div>@endif
             @if ($empresa['horario'])<div class="pie">🕐 {{ $empresa['horario'] }}</div>@endif
+            @if ($navidad)
+                @include('livewire.navidad.arbol-pie')
+            @endif
         </div>
     </div>
 </div>

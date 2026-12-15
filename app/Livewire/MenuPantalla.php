@@ -25,6 +25,12 @@ use Livewire\Component;
 #[Layout('layouts.pantalla')]
 class MenuPantalla extends Component
 {
+    /** La galletita navideña necesita este alto de lista para no montarse en el bloque de abajo. */
+    private const GALLETA_MIN_COMPLEMENTOS = 7;
+
+    /** Filtro grueso de ancho; el fino lo hace el script del layout ya con el tamaño final. */
+    private const GALLETA_MAX_LETRAS = 24;
+
     public ?int $servicioId = null;
 
     /** @var array<int, Servicio> */
@@ -114,6 +120,8 @@ class MenuPantalla extends Component
 
         $logoPath = BrandingSetting::current()->logo_path;
 
+        $navidad = self::esTemporadaNavidad(Carbon::now());
+
         // Qué servicio se está mostrando. La pantalla recuerda el último
         // elegido (localStorage) y al bloquearla la barra desaparece: sin
         // esto es imposible saber si estás viendo Desayuno o Almuerzo, y
@@ -138,7 +146,8 @@ class MenuPantalla extends Component
                 'horario'           => $e->horario,
             ],
             'logoUrl' => $logoPath ? Storage::disk('public')->url($logoPath) : null,
-            'navidad' => self::esTemporadaNavidad(Carbon::now()),
+            'navidad' => $navidad,
+            'galleta' => $navidad && self::galletaCabe($complementos->pluck('nombre')->all()),
         ]);
     }
 
@@ -187,5 +196,31 @@ class MenuPantalla extends Component
     public static function esTemporadaNavidad(Carbon $hoy): bool
     {
         return $hoy->month >= 11 || ($hoy->month === 1 && $hoy->day <= 6);
+    }
+
+    /**
+     * ¿Cabe la galletita navideña a la derecha de los complementos?
+     *
+     * Necesita al menos 7 renglones de alto (con menos se monta sobre
+     * "PRECIOS EN DESCUENTO") y nombres cortos (uno largo llega hasta ella).
+     * Esto es el filtro grueso del servidor: el script del layout vuelve a
+     * medir con el tamaño final de la letra y la esconde si algo la toca.
+     * El menú manda sobre el adorno.
+     *
+     * @param iterable<mixed> $nombres
+     */
+    public static function galletaCabe(iterable $nombres): bool
+    {
+        $cantidad = 0;
+
+        foreach ($nombres as $nombre) {
+            if (mb_strlen(is_scalar($nombre) ? (string) $nombre : '') > self::GALLETA_MAX_LETRAS) {
+                return false;
+            }
+
+            $cantidad++;
+        }
+
+        return $cantidad >= self::GALLETA_MIN_COMPLEMENTOS;
     }
 }

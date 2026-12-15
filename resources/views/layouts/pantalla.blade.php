@@ -197,6 +197,127 @@
             .luces i { -webkit-animation: none; animation: none; }
         }
 
+        /* ── NAVIDAD: adornos del diseño aprobado por Mauricio (2026-12-15) ──
+           Todo es adorno en position absolute/fixed sobre huecos que ya había
+           (costados del logo, derecha de los complementos, pie): no cambia el
+           alto del menú ni el ajuste de --esc. Para los navegadores viejos de
+           las TVs: solo se anima opacity/transform con -webkit-, sin `gap` en
+           flex, sin `inset` y sin degradados con doble parada por color. */
+        @font-face { font-family: 'Mountains of Christmas'; font-style: normal; font-weight: 700;
+            src: url('{{ asset('fonts/mountains-of-christmas-700.woff2') }}') format('woff2'),
+                 url('{{ asset('fonts/mountains-of-christmas-700.woff') }}') format('woff'); }
+
+        /* Guirnalda de pino gruesa (con agujas y bayas) en vez del cable fino. */
+        .navidad .luces { position: relative; border-top: calc(1.1vw * var(--esc)) solid #1b5e20; }
+        .navidad .luces::before, .navidad .luces::after { content: ''; position: absolute; left: 0; right: 0; }
+        .navidad .luces::before { top: calc(-1vw * var(--esc)); border-top: calc(.7vw * var(--esc)) dashed #43a047; }
+        .navidad .luces::after { top: calc(-.85vw * var(--esc)); border-top: calc(.4vw * var(--esc)) dotted #c62828; opacity: .85; }
+        .tw { -webkit-animation: titilar 1.6s ease-in-out infinite alternate; animation: titilar 1.6s ease-in-out infinite alternate; }
+
+        /* Esferas que cuelgan de la guirnalda y se mecen a los lados del logo. */
+        .navidad .head { position: relative; }
+        .esferas { position: absolute; left: 0; right: 0; top: 0; height: 0; pointer-events: none; }
+        .esfera { position: absolute; top: calc(-5.8vw * var(--esc)); width: calc(4.7vw * var(--esc));
+            -webkit-transform-origin: 50% 0; transform-origin: 50% 0;
+            -webkit-animation: mecer 3.4s ease-in-out infinite; animation: mecer 3.4s ease-in-out infinite; }
+        .esfera svg { display: block; width: 100%; height: 100%; }
+        @-webkit-keyframes mecer { 0%, 100% { -webkit-transform: rotate(-7deg); } 50% { -webkit-transform: rotate(7deg); } }
+        @keyframes mecer { 0%, 100% { -webkit-transform: rotate(-7deg); transform: rotate(-7deg); } 50% { -webkit-transform: rotate(7deg); transform: rotate(7deg); } }
+
+        /* Corona quieta y, adentro, la moneda que gira (mismas dos caras). */
+        .corona-logo { position: relative; width: calc(20.6vw * var(--esc)); height: calc(20.6vw * var(--esc));
+            margin: 0 auto calc(.6vw * var(--esc)); }
+        .corona-logo .corona { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+        .moneda.moneda-corona { position: absolute; left: 18.2%; top: 18.2%; width: 63.6%; height: 63.6%;
+            display: block; margin: 0; }
+        .moneda-corona .cara { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden;
+            border-radius: 50%; background: #fff; box-shadow: 0 0 0 calc(.45vw * var(--esc)) #e0b44c;
+            -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+        .moneda-corona .cara img { position: absolute; left: -19%; top: -18%; width: 138%; height: auto;
+            max-width: none; max-height: none; margin: 0; }
+
+        /* ¡Felices Fiestas! en letra navideña (guardada en el servidor). */
+        .navidad .head .fiestas { font-family: 'Mountains of Christmas', Georgia, 'Times New Roman', serif;
+            font-style: normal; font-size: calc(5vw * var(--esc)); line-height: 1.1; }
+        .ico-estrella { display: inline-block; vertical-align: middle; width: calc(2.8vw * var(--esc));
+            height: calc(2.8vw * var(--esc)); margin: 0 calc(1.4vw * var(--esc)); }
+
+        /* Separadores de la cinta: estrella y bastón alternados. */
+        .sep-navidad { opacity: 1; }
+        .sep-navidad svg { display: inline-block; vertical-align: middle;
+            width: calc(2.6vw * var(--esc)); height: calc(2.6vw * var(--esc)); }
+        .sep-navidad .ico-baston { width: calc(2vw * var(--esc)); height: calc(3.2vw * var(--esc)); }
+
+        /* Porciones individuales como regalo: borde dorado, moño y nieve encima. */
+        .rojo { color: #c62828; }
+        .precios-navidad { position: relative; border: calc(.3vw * var(--esc)) dashed #e0b44c; }
+        .precios-navidad .precios-texto { position: relative; }
+        .ico-regalo { display: inline-block; vertical-align: -.12em; width: calc(3.8vw * var(--esc));
+            height: calc(3.8vw * var(--esc)); margin-right: calc(1vw * var(--esc)); }
+        .nieve-encima { position: absolute; left: calc(-.3vw * var(--esc)); top: calc(-1.5vw * var(--esc));
+            width: calc(100% + .6vw * var(--esc)); height: calc(3.4vw * var(--esc)); }
+        .mono { position: absolute; right: 3.4%; top: calc(-2.4vw * var(--esc));
+            width: calc(8.4vw * var(--esc)); height: calc(5.3vw * var(--esc)); }
+
+        /* ✔ verdes y rojos alternados; títulos con acebo/arbolito y línea de bastón. */
+        .item .ck.ck-rojo { color: #d32f2f; }
+        .titulo-navidad { display: flex; align-items: center; }
+        .ico-titulo { flex: none; width: calc(5vw * var(--esc)); height: calc(4.2vw * var(--esc));
+            margin-right: calc(1.2vw * var(--esc)); }
+        .linea-navidad { flex: 1; height: calc(.45vw * var(--esc)); margin-left: calc(1.6vw * var(--esc));
+            background: repeating-linear-gradient(90deg, #d32f2f 0, #d32f2f 1.8vw, #fff 1.8vw, #fff 2.4vw,
+                #1f9d3a 2.4vw, #1f9d3a 4.2vw, #fff 4.2vw, #fff 4.8vw); }
+
+        /* Combos: nombre · puntos guía · precio en rojo. */
+        .combo-navidad { display: flex; align-items: baseline; }
+        .combo-navidad .guia { flex: 1; min-width: calc(2vw * var(--esc)); margin: 0 calc(1.2vw * var(--esc));
+            border-bottom: calc(.45vw * var(--esc)) dotted #e0b44c; }
+        .combo-navidad .rojo { font-weight: 900; white-space: nowrap; }
+
+        /* Aviso de alergias: nieve sobre el borde de arriba y filete dorado. */
+        .alergias-navidad { padding-top: calc(2.2vw * var(--esc));
+            outline: calc(.3vw * var(--esc)) dashed #ffe27a; outline-offset: calc(-.9vw * var(--esc)); }
+        .alergias-navidad .nieve-encima { top: calc(-.9vw * var(--esc)); }
+
+        /* Galletita chef junto a los complementos. Si un nombre la alcanza, el
+           script del pie pone html.galleta-tapa (en <html>: Livewire no lo toca). */
+        .complementos-bloque { position: relative; }
+        .galleta { position: absolute; right: 0; top: calc(7.8vw * var(--esc));
+            width: calc(29.6vw * var(--esc)); height: calc(37vw * var(--esc)); pointer-events: none; }
+        html.galleta-tapa .galleta { display: none; }
+        .galleta svg { display: block; position: absolute; }
+        .galleta .monticulo { left: 0; bottom: 0; width: 100%; height: 25.2%; }
+        .galleta .brinca { position: absolute; left: 15.8%; top: 12.6%; width: 78.9%; height: 79.8%;
+            -webkit-animation: brincar 2.6s ease-in-out infinite; animation: brincar 2.6s ease-in-out infinite; }
+        .galleta .cuerpo { left: 0; top: -3.2%; width: 100%; height: 103.2%; }
+        .galleta .brazo { position: absolute; left: 57.3%; top: 36.8%; width: 37.3%; height: 25.3%;
+            -webkit-transform-origin: 10.7% 79.2%; transform-origin: 10.7% 79.2%;
+            -webkit-animation: saludar 1.4s ease-in-out infinite; animation: saludar 1.4s ease-in-out infinite; }
+        .galleta .brazo svg { position: static; width: 100%; height: 100%; }
+        .galleta .parpadeo { opacity: 0; -webkit-animation: parpadear 4.5s linear infinite; animation: parpadear 4.5s linear infinite; }
+        @-webkit-keyframes brincar { 0%, 100% { -webkit-transform: translate(0, 0); } 50% { -webkit-transform: translate(0, -3%); } }
+        @keyframes brincar { 0%, 100% { -webkit-transform: translate(0, 0); transform: translate(0, 0); } 50% { -webkit-transform: translate(0, -3%); transform: translate(0, -3%); } }
+        @-webkit-keyframes saludar { 0%, 100% { -webkit-transform: rotate(8deg); } 50% { -webkit-transform: rotate(-22deg); } }
+        @keyframes saludar { 0%, 100% { -webkit-transform: rotate(8deg); transform: rotate(8deg); } 50% { -webkit-transform: rotate(-22deg); transform: rotate(-22deg); } }
+        @-webkit-keyframes parpadear { 0%, 92%, 100% { opacity: 0; } 94%, 97% { opacity: 1; } }
+        @keyframes parpadear { 0%, 92%, 100% { opacity: 0; } 94%, 97% { opacity: 1; } }
+
+        /* Arbolito con regalos en el pie, a la izquierda del candado de la TV. */
+        .navidad .pie-wrap { position: relative; }
+        .arbol-pie { position: absolute; right: calc(72px + 1vw); bottom: -4vw;
+            width: calc(18.4vw * var(--esc)); height: calc(9.7vw * var(--esc)); pointer-events: none; }
+
+        /* Marco de bastón de caramelo en los bordes (fixed, debajo de la nieve). */
+        .marco-baston i { position: fixed; z-index: 39; pointer-events: none;
+            background: repeating-linear-gradient(45deg, #c62828 0, #c62828 1vw, #fff 1vw, #fff 2vw); }
+        .marco-baston .izq { top: 0; bottom: 0; left: 0; width: 1vw; }
+        .marco-baston .der { top: 0; bottom: 0; right: 0; width: 1vw; }
+        .marco-baston .abajo { left: 0; right: 0; bottom: 0; height: 1vw; }
+
+        @media (prefers-reduced-motion: reduce) {
+            .tw, .esfera, .galleta .brinca, .galleta .brazo, .galleta .parpadeo { -webkit-animation: none; animation: none; }
+        }
+
         /* Barra de control (oculta al bloquear). */
         .bar { position: fixed; top: 0; left: 0; right: 0; background: #111; color: #fff; display: flex; align-items: center; gap: .5rem; padding: .6rem 1rem; flex-wrap: wrap; z-index: 50; }
         .bar .sp { flex: 1; }
@@ -290,6 +411,22 @@
                 return alto;
             };
 
+            // Navidad: la galletita va a la derecha de los complementos. Con el
+            // tamaño de letra ya decidido, si algún nombre llega hasta ella se
+            // esconde (el menú manda sobre el adorno). La clase va en <html>
+            // porque Livewire no toca ese elemento y así no parpadea.
+            const revisarGalleta = () => {
+                const galleta = document.querySelector('.galleta');
+                if (! galleta) return;
+
+                const raiz = document.documentElement;
+                raiz.classList.remove('galleta-tapa');
+                const borde = galleta.getBoundingClientRect().left - 8;
+                const nombres = document.querySelectorAll('.complementos-bloque .item > span:last-child');
+                const tapa = Array.prototype.some.call(nombres, (s) => s.getBoundingClientRect().right > borde);
+                if (tapa) raiz.classList.add('galleta-tapa');
+            };
+
             const ajustar = () => {
                 const board = document.querySelector('.board');
                 if (! board) return;
@@ -303,7 +440,10 @@
                 const actual = medir(board);
 
                 // Ya está bien ajustado (entra y casi no sobra): no recalcular.
-                if (actual > 0 && actual <= disponible && actual >= disponible * 0.96) return;
+                if (actual > 0 && actual <= disponible && actual >= disponible * 0.96) {
+                    revisarGalleta();
+                    return;
+                }
 
                 // 8 pasos: precisión de ~0.2% del rango, de sobra, y un tercio
                 // menos de trabajo que 12 en pantallas lentas.
@@ -322,6 +462,7 @@
                 }
 
                 document.documentElement.style.setProperty('--esc', mejor);
+                revisarGalleta();
 
                 // ¿Ni siquiera al tamaño mínimo entra? Entonces hay scroll:
                 // preferimos que se lea y se deslice, no letra de hormiga.

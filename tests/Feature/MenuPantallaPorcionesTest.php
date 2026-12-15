@@ -24,9 +24,11 @@ it('con "todos los días" la pantalla muestra los precios fijados', function () 
         ['nombre' => 'Complementos', 'precio' => '30'],
     ], true);
 
+    // assertSeeText: en temporada navideña los precios van envueltos en
+    // <span class="rojo">; lo que importa es el texto que se lee en la TV.
     $this->get('/menu')
         ->assertOk()
-        ->assertSee('PORCIONES INDIVIDUALES: RES L.70, POLLO L.60, CERDO L.70, COMPLEMENTOS L.30');
+        ->assertSeeText('PORCIONES INDIVIDUALES: RES L.70, POLLO L.60, CERDO L.70, COMPLEMENTOS L.30');
 });
 
 it('apagado, la pantalla vuelve a calcular la línea con los productos del día', function () {
